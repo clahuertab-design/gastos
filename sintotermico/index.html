@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sintotérmico</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#B4396B">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, private, clinical-soft — a paper fertility chart made digital
+   IDEA: the classic symptothermal chart: temperature graph on top, symptom rows below, one column per day
+   PICTURE: the cycle chart itself, scrolling sideways, today highlighted
+   COLOUR and TYPE: warm white / plum ink #2B1E2F, berry #B4396B for temperature & bleeding, teal #1F7A74 for mucus; Inter
+   LAYOUT: phone first, chart card on top, big "registrar" button, bottom tabs */
+:root{color-scheme:light dark;--bg:light-dark(#FBF8F6,#17121A);--card:light-dark(#FFFFFF,#211A25);--line:light-dark(#ECE3E6,#3A2F3F);--ink:light-dark(#2B1E2F,#F3ECF2);--mute:light-dark(#7A6B7E,#B5A6B8);--b:light-dark(#B4396B,#F07CA8);--t:light-dark(#1F7A74,#5CC9C0);--soft:light-dark(#F5EEF1,#2C2331);--hl:light-dark(#FFF3D6,#3A3220)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:0 14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:18px 0 8px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.top h1{margin:0;font-size:28px;line-height:1.1;font-weight:800}
+.top small{display:block;color:var(--mute);font-size:14px;margin-top:4px}
+.reg{min-height:48px;border:0;border-radius:14px;background:var(--b);color:#fff;font-weight:700;padding:0 18px;white-space:nowrap}
+.sync{font-size:12px;color:var(--mute);padding:0 0 8px}
+</style>
+<div class="wrap">
+<div class="top">
+<div><h1 id="hT">Sintotérmico</h1><small id="hS">Cargando…</small></div>
+<button class="reg" id="regBtn">+ Registrar hoy</button>
+</div>
+<div class="sync" id="sync">Conectando…</div>
+</div>
+
+<style>
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:14px}
+.cnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.cnav b{font-size:17px}
+.ib{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:20px}
+.chart{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px}
+.chart svg{display:block}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.note{font-size:13px;color:var(--mute);margin:8px 2px 0}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.facts div{background:var(--soft);border-radius:12px;padding:10px;text-align:center}
+.facts b{display:block;font-size:20px}.facts span{font-size:12px;color:var(--mute)}
+</style>
+<main class="wrap">
+<section class="view on" id="vChart">
+<div class="card">
+<div class="cnav"><button class="ib" id="cPrev" aria-label="Ciclo anterior">‹</button><b id="cTitle">Ciclo</b><button class="ib" id="cNext" aria-label="Ciclo siguiente">›</button></div>
+<div class="chart" id="chart"></div>
+<div class="legend">
+<span><i style="background:var(--b)"></i>Temperatura</span><span><i style="background:var(--b);opacity:.35"></i>Sangrado</span><span><i style="background:var(--t)"></i>Moco</span><span><i style="background:#E0A100"></i>LH</span><span>⊘ temp. excluida</span>
+</div>
+<p class="note" id="helpNote"></p>
+<div class="facts" id="facts"></div>
+</div>
+<p class="note">Toca cualquier día del gráfico para registrarlo o corregirlo.</p>
+</section>
+
+<style>
+.clist .r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.clist .r:last-child{border-bottom:0}
+.clist small{color:var(--mute);font-size:13px}
+.clist button{border:0;background:none;padding:0;text-align:left;font-weight:700;color:var(--ink)}
+</style>
+<section class="view" id="vCycles">
+<div class="card"><h2 style="margin:0 0 6px;font-size:20px">Mis ciclos</h2><div class="clist" id="cList"></div></div>
+</section>
+
+<style>
+.set label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.set label:last-of-type{border-bottom:0}
+.set input[type=checkbox]{width:24px;height:24px;accent-color:var(--b)}
+.set input[type=number]{width:96px;height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--card)}
+.btn{min-height:46px;border:0;border-radius:12px;background:var(--b);color:#fff;font-weight:700;padding:0 18px}
+.btn.alt{background:var(--soft);color:var(--ink)}
+</style>
+<section class="view" id="vSet">
+<div class="card set">
+<h2 style="margin:0 0 4px;font-size:20px">Ajustes</h2>
+<label>Mostrar ayudas de interpretación (línea base, días altos, día pico)<input type="checkbox" id="sHelp"></label>
+<label>Escala mínima del gráfico (°C)<input type="number" id="sMin" step="0.1" min="35" max="37"></label>
+<label>Escala máxima del gráfico (°C)<input type="number" id="sMax" step="0.1" min="36" max="38.5"></label>
+<label>Registrar cuello del útero<input type="checkbox" id="sCx"></label>
+<label>Registrar relaciones<input type="checkbox" id="sSex"></label>
+</div>
+<div class="card">
+<h2 style="margin:0 0 6px;font-size:20px">Tus datos</h2>
+<p class="note" style="margin:0 0 10px" id="acctTxt">Tus registros se guardan en este celular. Entra con Google para tener un respaldo privado y verlos también en otros dispositivos.</p>
+<button class="btn" id="gIn">Entrar con Google</button> <button class="btn alt" id="gOut" style="display:none">Cerrar sesión</button>
+<p class="note" id="acctErr"></p>
+<button class="btn alt" id="expBtn">Copiar todo (para Excel)</button> <span class="note" id="expMsg"></span>
+</div>
+<div class="card"><p class="note" style="margin:0">Las ayudas siguen reglas sintotérmicas comunes (3 temperaturas altas sobre las 6 anteriores; día pico del moco y 3 días después). Son un apoyo visual: revisa tú cada ciclo aplicando las reglas que aprendiste. Esta app no reemplaza la formación en el método ni a un profesional de salud.</p></div>
+</section>
+</main>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav .wrap{display:grid;grid-template-columns:repeat(3,1fr)}
+nav button{height:60px;border:0;background:none;color:var(--mute);font-weight:700;font-size:14px}
+nav button.on{color:var(--b)}
+</style>
+<nav><div class="wrap"><button class="on" data-v="vChart">Gráfico</button><button data-v="vCycles">Ciclos</button><button data-v="vSet">Ajustes</button></div></nav>
+
+<style>
+.sheet{position:fixed;inset:0;z-index:10;display:none;background:rgba(20,10,20,.5);align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.form{background:var(--card);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.form h2{margin:0;font-size:20px}
+.dnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.grp{padding:12px 0;border-bottom:1px solid var(--line)}
+.grp>b{display:block;font-size:14px;margin-bottom:8px}
+.temp{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.temp input[type=number]{width:120px;height:52px;font-size:24px;font-weight:800;border:2px solid var(--line);border-radius:12px;padding:0 12px;background:var(--card)}
+.temp input[type=time]{height:44px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:var(--card)}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--b)}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{min-height:42px;padding:0 14px;border-radius:21px;border:1px solid var(--line);background:var(--soft);font-size:15px}
+.opts button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opts.b button.on{background:var(--b);border-color:var(--b);color:#fff}
+.opts.t button.on{background:var(--t);border-color:var(--t);color:#fff}
+textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card);resize:vertical}
+.acts{display:flex;gap:8px;margin-top:14px}
+.acts button{flex:1;min-height:50px;border-radius:14px;border:0;font-weight:800}
+.save{background:var(--b);color:#fff}.cancel{background:var(--soft)}
+.err{color:var(--b);font-size:14px;min-height:20px}
+</style>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="fT">
+<form class="form" id="form" autocomplete="off">
+<div class="dnav"><button type="button" class="ib" id="dPrev" aria-label="Día anterior">‹</button><h2 id="fT">Hoy</h2><button type="button" class="ib" id="dNext" aria-label="Día siguiente">›</button></div>
+<div class="grp"><b>Temperatura basal</b>
+<div class="temp"><input type="number" id="fTemp" step="0.01" min="35" max="38.5" inputmode="decimal" placeholder="36.45" aria-label="Temperatura en grados"><span>°C</span><input type="time" id="fTime" aria-label="Hora de la toma"></div>
+<label class="chk" style="margin-top:8px"><input type="checkbox" id="fEx">Excluir (dormí mal, enfermedad, alcohol, otra hora…)</label>
+</div>
+<div class="grp"><b>Sangrado</b><div class="opts b" data-f="bl"></div></div>
+<div class="grp"><b>Sensación</b><div class="opts t" data-f="se"></div></div>
+<div class="grp"><b>Aspecto del moco</b><div class="opts t" data-f="mu"></div></div>
+<div class="grp"><b>Test de LH</b><div class="opts" data-f="lh"></div></div>
+<div class="grp" id="gCx"><b>Cuello del útero</b><div class="opts" data-f="cx"></div></div>
+<div class="grp" id="gSex"><b>Relaciones</b><div class="opts" data-f="sx"></div></div>
+<div class="grp"><b>Notas</b><textarea id="fNote" maxlength="300" placeholder="Dolor, ánimo, viaje, medicamentos…"></textarea>
+<label class="chk" style="margin-top:8px"><input type="checkbox" id="fStart">Este día empieza un ciclo nuevo</label></div>
+<div class="err" id="fErr"></div>
+<div class="acts"><button type="button" class="cancel" id="fCancel">Cerrar</button><button type="submit" class="save">Guardar</button></div>
+</form>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+{
+const OPT={
+ bl:[['','Nada'],['sp','Manchado'],['li','Poco'],['me','Normal'],['he','Abundante']],
+ se:[['','—'],['d','Seco'],['n','Nada'],['h','Húmedo'],['m','Mojado / resbaloso']],
+ mu:[['','—'],['0','Nada'],['p','Pegajoso'],['c','Cremoso'],['e','Clara de huevo']],
+ lh:[['','No hice'],['neg','Negativo'],['pos','Positivo'],['pk','Pico']],
+ cx:[['','—'],['b','Bajo y firme'],['m','Medio'],['a','Alto y blando'],['ab','Abierto']],
+ sx:[['','No'],['p','Con protección'],['s','Sin protección']]
+};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
+const diff=(a,b)=>Math.round((parse(b)-parse(a))/864e5);
+const today=()=>ymd(new Date());
+const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const fmtD=s=>{const d=parse(s);return d.getDate()+' '+MES[d.getMonth()]};
+const fmtLong=s=>{const d=parse(s);return ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'][d.getDay()]+' '+d.getDate()+' de '+['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][d.getMonth()]};
+
+let days={},cfg={help:true,min:35.9,max:37.2,cx:false,sex:true},db=null,col=null,cycles=[],ci=-1,editDate=null,form={};
+
+/* ---------- cycles ---------- */
+const menstrual=e=>e&&['li','me','he'].includes(e.bl);
+function buildCycles(){
+  const ds=Object.keys(days).sort();
+  const starts=[];
+  for(const d of ds){
+    const e=days[d];
+    if(e.start===true){if(!starts.length||diff(starts[starts.length-1],d)>=1)starts.push(d);continue}
+    if(menstrual(e)){
+      const prev=[1,2,3].some(k=>menstrual(days[addDays(d,-k)]));
+      const last=starts[starts.length-1];
+      if(!prev&&(!last||diff(last,d)>=12))starts.push(d);
+    }
+  }
+  starts.sort();
+  const t=today();
+  cycles=starts.map((s,i)=>({start:s,end:i<starts.length-1?addDays(starts[i+1],-1):null}));
+  if(!cycles.length&&ds.length)cycles=[{start:ds[0],end:null}];
+  cycles.forEach(c=>{c.last=c.end||(t>c.start?t:c.start);c.len=diff(c.start,c.last)+1;analyze(c)});
+}
+function score(e){if(!e)return -1;let s=-1;
+  if(e.se==='d')s=Math.max(s,0);if(e.se==='n')s=Math.max(s,0);if(e.se==='h')s=Math.max(s,1);if(e.se==='m')s=Math.max(s,3);
+  if(e.mu==='0')s=Math.max(s,0);if(e.mu==='p')s=Math.max(s,1);if(e.mu==='c')s=Math.max(s,2);if(e.mu==='e')s=Math.max(s,3);return s}
+function analyze(c){
+  const n=c.len,arr=[];for(let i=0;i<n;i++){const d=addDays(c.start,i);arr.push({d,e:days[d]})}
+  c.arr=arr;c.shift=null;c.peak=null;c.cover=null;
+  // temperature shift: 3 higher than max of previous 6 valid; 3rd >= +0.2, else 4th above cover (exception)
+  const valid=arr.map((o,i)=>({i,t:o.e&&o.e.t&&!o.e.ex?+o.e.t:null})).filter(o=>o.t!=null);
+  for(let k=6;k<valid.length-2;k++){
+    const prev6=valid.slice(k-6,k).map(o=>o.t);const cover=Math.max(...prev6);
+    const a=valid[k],b=valid[k+1],c3=valid[k+2];
+    if(a.t>cover&&b.t>cover&&c3.t>cover){
+      if(c3.t>=cover+0.2-1e-9){c.shift={first:a.i,third:c3.i,conf:c3.i,highs:[a.i,b.i,c3.i]};c.cover=cover;break}
+      const d4=valid[k+3];if(d4&&d4.t>cover){c.shift={first:a.i,third:c3.i,conf:d4.i,highs:[a.i,b.i,c3.i,d4.i]};c.cover=cover;break}
+    }
+  }
+  // peak mucus: last day of best quality, followed by 3 days of lower quality
+  const sc=arr.map(o=>score(o.e));const best=Math.max(-1,...sc);
+  if(best>=2){for(let i=n-1;i>=0;i--){if(sc[i]===best){if(i+3<n&&[1,2,3].every(k=>sc[i+k]<best&&sc[i+k]>=-1&&arr[i+k].e)){c.peak=i}break}}}
+  c.infertileFrom=(c.shift&&c.peak!=null)?Math.max(c.shift.conf,c.peak+3):null;
+}
+
+/* ---------- chart ---------- */
+function drawChart(){
+  if(!cycles.length){$('cTitle').textContent='Sin registros';$('chart').innerHTML='<p class="note" style="padding:24px 6px;text-align:center">Todavía no hay registros. Toca <b>+ Registrar hoy</b> para empezar. El primer día de tu regla marca el inicio del ciclo.</p>';$('facts').innerHTML='';$('helpNote').textContent='';return}
+  if(ci<0||ci>=cycles.length)ci=cycles.length-1;
+  const c=cycles[ci],t=today();
+  $('cTitle').textContent='Ciclo '+(ci+1)+' · '+fmtD(c.start)+(c.end?' – '+fmtD(c.end):' – hoy');
+  $('cPrev').disabled=ci===0;$('cNext').disabled=ci===cycles.length-1;
+  const n=Math.max(c.len+(c.end?0:3),28),W=30,L=40,top=34,H=200,rows=[['Sangrado','bl'],['Moco','mu'],['LH','lh']];
+  if(cfg.cx)rows.push(['Cuello','cx']);if(cfg.sex)rows.push(['Relac.','sx']);
+  const RH=26,totalW=L+n*W+8,totalH=top+H+rows.length*RH+30;
+  const lo=+cfg.min,hi=+cfg.max,y=v=>top+H-(Math.min(hi,Math.max(lo,v))-lo)/(hi-lo)*H;
+  let s='<svg width="'+totalW+'" height="'+totalH+'" viewBox="0 0 '+totalW+' '+totalH+'" role="img" aria-label="Gráfico del ciclo" style="font:11px Inter,sans-serif">';
+  // grid
+  for(let v=Math.ceil(lo*10)/10;v<=hi+1e-9;v=Math.round((v+0.1)*10)/10){const yy=y(v);const major=Math.abs(v*2-Math.round(v*2))<1e-6;
+    s+='<line x1="'+L+'" x2="'+(L+n*W)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--line)" stroke-width="'+(major?1.2:.6)+'"/>';
+    if(major)s+='<text x="'+(L-6)+'" y="'+(yy+4)+'" text-anchor="end" fill="var(--mute)">'+v.toFixed(1)+'</text>'}
+  for(let i=0;i<n;i++){const d=addDays(c.start,i),x=L+i*W;
+    if(d===t)s+='<rect x="'+x+'" y="0" width="'+W+'" height="'+totalH+'" fill="var(--hl)"/>';
+    if(cfg.help&&c.infertileFrom!=null&&i>=c.infertileFrom&&i<c.len)s+='<rect x="'+x+'" y="'+top+'" width="'+W+'" height="'+H+'" fill="var(--t)" opacity=".07"/>';
+    s+='<line x1="'+x+'" x2="'+x+'" y1="'+top+'" y2="'+(totalH-6)+'" stroke="var(--line)" stroke-width=".5"/>';
+    s+='<text x="'+(x+W/2)+'" y="13" text-anchor="middle" fill="var(--ink)" font-weight="700">'+(i+1)+'</text>';
+    const dd=parse(d);s+='<text x="'+(x+W/2)+'" y="26" text-anchor="middle" fill="var(--mute)" font-size="9">'+dd.getDate()+(dd.getDate()===1||i===0?'/'+(dd.getMonth()+1):'')+'</text>';
+    s+='<rect x="'+x+'" y="0" width="'+W+'" height="'+totalH+'" fill="transparent" data-d="'+d+'" style="cursor:pointer"/>';
+  }
+  // cover line
+  if(cfg.help&&c.cover!=null){const yy=y(c.cover);s+='<line x1="'+L+'" x2="'+(L+n*W)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--b)" stroke-dasharray="5 4" stroke-width="1.5" pointer-events="none"/>'}
+  // temps
+  const pts=[];c.arr.forEach((o,i)=>{if(o.e&&o.e.t)pts.push({i,v:+o.e.t,ex:!!o.e.ex})});
+  let path='',prev=null;pts.filter(p=>!p.ex).forEach(p=>{const x=L+p.i*W+W/2,yy=y(p.v);path+=(prev==null||p.i-prev>2?'M':'L')+x.toFixed(1)+' '+yy.toFixed(1)+' ';prev=p.i});
+  if(path)s+='<path d="'+path+'" fill="none" stroke="var(--b)" stroke-width="2" pointer-events="none"/>';
+  pts.forEach(p=>{const x=L+p.i*W+W/2,yy=y(p.v);
+    if(p.ex)s+='<circle cx="'+x+'" cy="'+yy+'" r="5" fill="none" stroke="var(--mute)" stroke-width="1.5" pointer-events="none"/><line x1="'+(x-4)+'" y1="'+(yy+4)+'" x2="'+(x+4)+'" y2="'+(yy-4)+'" stroke="var(--mute)" stroke-width="1.5" pointer-events="none"/>';
+    else s+='<circle cx="'+x+'" cy="'+yy+'" r="4.5" fill="var(--b)" stroke="var(--card)" stroke-width="1.5" pointer-events="none"/>';
+  });
+  if(cfg.help&&c.shift)c.shift.highs.forEach((i,k)=>{const o=c.arr[i];if(o&&o.e&&o.e.t)s+='<text x="'+(L+i*W+W/2)+'" y="'+(y(+o.e.t)-9)+'" text-anchor="middle" fill="var(--b)" font-weight="800" pointer-events="none">'+(k+1)+'</text>'});
+  // rows
+  const ry0=top+H+8;
+  rows.forEach(([lab,f],r)=>{const yy=ry0+r*RH;
+    s+='<text x="4" y="'+(yy+16)+'" fill="var(--mute)" font-size="10">'+lab+'</text>';
+    c.arr.forEach((o,i)=>{const e=o.e;if(!e)return;const x=L+i*W;let g='';
+      if(f==='bl'&&e.bl){const h={sp:5,li:9,me:14,he:20}[e.bl];g='<rect x="'+(x+5)+'" y="'+(yy+22-h)+'" width="'+(W-10)+'" height="'+h+'" rx="3" fill="var(--b)" opacity="'+(e.bl==='sp'?.35:.75)+'"/>'}
+      if(f==='mu'){const sc2=score(e);if(sc2>=0){const lbl={'-1':'','0':'s','1':'p','2':'c','3':'h'}[sc2];g='<rect x="'+(x+4)+'" y="'+(yy+3)+'" width="'+(W-8)+'" height="19" rx="9" fill="var(--t)" opacity="'+[.15,.35,.6,.95][sc2]+'"/><text x="'+(x+W/2)+'" y="'+(yy+16)+'" text-anchor="middle" fill="'+(sc2>=2?'#fff':'var(--ink)')+'" font-size="10" font-weight="700">'+lbl+'</text>'}
+        if(cfg.help&&c.peak!=null){const k=i-c.peak;if(k===0)g+='<text x="'+(x+W/2)+'" y="'+(yy-1)+'" text-anchor="middle" fill="var(--t)" font-weight="800">P</text>';else if(k>=1&&k<=3)g+='<text x="'+(x+W/2)+'" y="'+(yy-1)+'" text-anchor="middle" fill="var(--t)" font-weight="700" font-size="10">'+k+'</text>'}}
+      if(f==='lh'&&e.lh){const col={neg:'var(--line)',pos:'#E0A100',pk:'#E0A100'}[e.lh];g='<circle cx="'+(x+W/2)+'" cy="'+(yy+12)+'" r="'+(e.lh==='pk'?8:6)+'" fill="'+col+'"'+(e.lh==='neg'?' stroke="var(--mute)"':'')+'/>'+(e.lh==='pk'?'<text x="'+(x+W/2)+'" y="'+(yy+16)+'" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">!</text>':'')}
+      if(f==='cx'&&e.cx){g='<text x="'+(x+W/2)+'" y="'+(yy+16)+'" text-anchor="middle" fill="var(--ink)" font-size="10" font-weight="700">'+({b:'B',m:'M',a:'A',ab:'O'}[e.cx]||'')+'</text>'}
+      if(f==='sx'&&e.sx){g='<text x="'+(x+W/2)+'" y="'+(yy+17)+'" text-anchor="middle" fill="var(--b)" font-size="13">'+(e.sx==='s'?'♥':'♡')+'</text>'}
+      if(g)s+='<g pointer-events="none">'+g+'</g>';
+    });
+    s+='<line x1="'+L+'" x2="'+(L+n*W)+'" y1="'+(yy+RH-1)+'" y2="'+(yy+RH-1)+'" stroke="var(--line)" stroke-width=".6" pointer-events="none"/>';
+  });
+  c.arr.forEach((o,i)=>{if(o.e&&o.e.note)s+='<circle cx="'+(L+i*W+W/2)+'" cy="'+(totalH-12)+'" r="3" fill="var(--mute)" pointer-events="none"/>'});
+  s+='</svg>';
+  $('chart').innerHTML=s;
+  // scroll to today / end
+  const tIdx=diff(c.start,t);const sc=$('chart');sc.scrollLeft=c.end?0:Math.max(0,L+Math.min(tIdx,c.len)*W-sc.clientWidth+W*4);
+  // facts
+  const lut=c.shift&&c.end?c.len-c.shift.first:null;
+  $('facts').innerHTML='<div><b>'+c.len+'</b><span>'+(c.end?'días de ciclo':'días hasta hoy')+'</span></div><div><b>'+(c.shift?(c.shift.first+1):'—')+'</b><span>día 1.ª temp. alta</span></div><div><b>'+(c.peak!=null?(c.peak+1):'—')+'</b><span>día pico del moco</span></div>'+(lut!=null?'<div><b>'+lut+'</b><span>días fase lútea</span></div>':'');
+  $('helpNote').textContent=cfg.help?(c.infertileFrom!=null?'Según las ayudas, la fase infértil posovulatoria comenzaría la tarde del día '+(c.infertileFrom+1)+' (zona sombreada). Revísalo tú con las reglas del método.':(c.shift||c.peak!=null?'Todavía falta '+(c.shift?'confirmar el día pico del moco':'confirmar el cambio de temperatura')+'.':'Aún no se detecta cambio de temperatura ni día pico.')):'';
+}
+$('chart').addEventListener('click',e=>{const r=e.target.closest('[data-d]');if(r)openForm(r.dataset.d)});
+$('cPrev').onclick=()=>{if(ci>0){ci--;drawChart()}};
+$('cNext').onclick=()=>{if(ci<cycles.length-1){ci++;drawChart()}};
+
+function header(){
+  const t=today();const c=cycles.find(c=>c.start<=t&&(!c.end||c.end>=t));
+  $('hT').textContent=c?'Día '+(diff(c.start,t)+1)+' del ciclo':'Sintotérmico';
+  const e=days[t];$('hS').textContent=fmtLong(t)+(e&&e.t?' · '+(+e.t).toFixed(2)+' °C':' · sin registro hoy');
+  $('regBtn').textContent=e?'✎ Editar hoy':'+ Registrar hoy';
+}
+function drawCycles(){
+  if(!cycles.length){$('cList').innerHTML='<p class="note">Aún no hay ciclos.</p>';return}
+  const lens=cycles.filter(c=>c.end).map(c=>c.len);
+  const avg=lens.length?Math.round(lens.reduce((a,b)=>a+b,0)/lens.length):null;
+  $('cList').innerHTML=(avg?'<p class="note" style="margin:0 0 6px">Promedio: '+avg+' días · más corto '+Math.min(...lens)+' · más largo '+Math.max(...lens)+'</p>':'')+
+   cycles.map((c,i)=>({c,i})).reverse().map(({c,i})=>'<div class="r"><button data-i="'+i+'">Ciclo '+(i+1)+' · '+fmtD(c.start)+(c.end?' – '+fmtD(c.end):' – en curso')+'</button><span>'+c.len+' días</span><small>'+(c.shift?'1.ª temp. alta: día '+(c.shift.first+1):'Sin cambio de temperatura')+(c.peak!=null?' · pico: día '+(c.peak+1):'')+'</small><small>'+(c.shift&&c.end?'Fase lútea: '+(c.len-c.shift.first)+' días':'')+'</small></div>').join('');
+}
+$('cList').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;ci=+b.dataset.i;showView('vChart')};
+function render(){buildCycles();header();drawChart();drawCycles()}
+
+/* ---------- form ---------- */
+document.querySelectorAll('.opts').forEach(box=>{const f=box.dataset.f;box.innerHTML=OPT[f].map(([v,l])=>'<button type="button" data-v="'+v+'">'+l+'</button>').join('');
+  box.onclick=e=>{const b=e.target.closest('button');if(!b)return;form[f]=b.dataset.v;paintOpts()}});
+function paintOpts(){document.querySelectorAll('.opts').forEach(box=>{const f=box.dataset.f;box.querySelectorAll('button').forEach(b=>b.classList.toggle('on',(form[f]||'')===b.dataset.v))})}
+function openForm(d){
+  editDate=d;const e=days[d]||{};form={...e};
+  $('fT').textContent=d===today()?'Hoy':fmtLong(d);
+  $('fTemp').value=e.t||'';$('fTime').value=e.tm||'';$('fEx').checked=!!e.ex;$('fNote').value=e.note||'';$('fStart').checked=e.start===true;$('fErr').textContent='';
+  $('gCx').style.display=cfg.cx?'':'none';$('gSex').style.display=cfg.sex?'':'none';
+  $('dNext').disabled=d>=today();
+  paintOpts();$('sheet').classList.add('on');
+}
+function closeForm(){$('sheet').classList.remove('on')}
+$('regBtn').onclick=()=>openForm(today());
+$('fCancel').onclick=closeForm;
+$('sheet').onclick=e=>{if(e.target===$('sheet'))closeForm()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeForm()});
+$('dPrev').onclick=async()=>{if(await save(false))openForm(addDays(editDate,-1))};
+$('dNext').onclick=async()=>{if(editDate<today()&&await save(false))openForm(addDays(editDate,1))};
+async function save(close){
+  const tv=$('fTemp').value.trim().replace(',','.');let t=null;
+  if(tv){t=+tv;if(!(t>=35&&t<=38.5)){$('fErr').textContent='La temperatura debe estar entre 35 y 38,5 °C.';return false}t=Math.round(t*100)/100}
+  const e={d:editDate,t,tm:$('fTime').value||'',ex:$('fEx').checked,bl:form.bl||'',se:form.se||'',mu:form.mu||'',lh:form.lh||'',cx:form.cx||'',sx:form.sx||'',note:$('fNote').value.trim().slice(0,300),start:$('fStart').checked,ts:Date.now()};
+  const empty=!e.t&&!e.bl&&!e.se&&!e.mu&&!e.lh&&!e.cx&&!e.sx&&!e.note&&!e.start;
+  const before=days[editDate];
+  if(empty&&!before){if(close)closeForm();return true}
+  if(empty)delete days[editDate];else days[editDate]=e;
+  render();saveLocal();setSync();
+  if(col){const op=empty?col.doc(editDate).delete():col.doc(editDate).set(e);op.catch(()=>{$('sync').textContent='No se pudo respaldar el último cambio; quedó guardado en este celular.'})}
+  if(close)closeForm();return true;
+}
+$('form').onsubmit=e=>{e.preventDefault();save(true)};
+
+/* ---------- settings ---------- */
+function paintCfg(){$('sHelp').checked=!!cfg.help;$('sMin').value=cfg.min;$('sMax').value=cfg.max;$('sCx').checked=!!cfg.cx;$('sSex').checked=!!cfg.sex}
+async function saveCfg(){
+  cfg={help:$('sHelp').checked,min:Math.min(37,Math.max(35,+$('sMin').value||35.9)),max:Math.min(38.5,Math.max(36,+$('sMax').value||37.2)),cx:$('sCx').checked,sex:$('sSex').checked};
+  if(cfg.max-cfg.min<0.5)cfg.max=Math.round((cfg.min+0.5)*10)/10;
+  render();saveLocal();if(col)col.doc('_ajustes').set(cfg).catch(()=>{});
+}
+['sHelp','sMin','sMax','sCx','sSex'].forEach(id=>$(id).onchange=saveCfg);
+$('expBtn').onclick=async()=>{
+  const lab=(f,v)=>{const o=OPT[f].find(x=>x[0]===v);return o&&v?o[1]:''};
+  const lines=['fecha\tdia_ciclo\ttemperatura\thora\texcluida\tsangrado\tsensacion\tmoco\tlh\tcuello\trelaciones\tnotas'];
+  Object.keys(days).sort().forEach(d=>{const e=days[d];const c=cycles.find(c=>c.start<=d&&(!c.end||c.end>=d));
+    lines.push([d,c?diff(c.start,d)+1:'',e.t||'',e.tm||'',e.ex?'sí':'',lab('bl',e.bl),lab('se',e.se),lab('mu',e.mu),lab('lh',e.lh),lab('cx',e.cx),lab('sx',e.sx),String(e.note||'').replace(/\s+/g,' ')].join('\t'))});
+  try{await navigator.clipboard.writeText(lines.join('\n'));$('expMsg').textContent='Copiado ✓ Pégalo en Excel.'}catch(e){$('expMsg').textContent='No se pudo copiar.'}
+};
+
+/* ---------- views ---------- */
+function showView(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));if(v==='vChart')drawChart();window.scrollTo(0,0)}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showView(b.dataset.v));
+
+paintCfg();render();
+
+/* ---------- storage: local first, optional Firebase backup ---------- */
+const LKEY='miciclo_v1';
+function saveLocal(){try{localStorage.setItem(LKEY,JSON.stringify({days,cfg}))}catch(e){}}
+function loadLocal(){try{const v=JSON.parse(localStorage.getItem(LKEY)||'null');if(v){days=v.days||{};cfg={...cfg,...(v.cfg||{})}}}catch(e){}}
+loadLocal();paintCfg();render();
+let fs=null,auth=null,unsub=null;
+function setSync(){
+  const n=Object.keys(days).length;
+  if(col)$('sync').textContent='Respaldado en tu cuenta de Google · '+n+' días registrados';
+  else $('sync').textContent='Guardado en este celular · '+n+' días registrados';
+}
+setSync();
+try{
+  const app=firebase.initializeApp({apiKey:'AIzaSyBL2UCCYqZRzr4WOEW7Nw2AYMcfeYa9gSM',authDomain:'gastos-casa-269b9.firebaseapp.com',projectId:'gastos-casa-269b9',appId:'1:100147316517:web:19b27d60456d9b57777ccc'});
+  fs=firebase.firestore(app);try{fs.enablePersistence().catch(()=>{})}catch(e){}
+  auth=firebase.auth(app);
+  auth.getRedirectResult().catch(e=>{$('acctErr').textContent='No se pudo iniciar sesión ('+(e&&e.code||'error')+').'});
+  auth.onAuthStateChanged(async u=>{
+    if(unsub){unsub();unsub=null}
+    if(!u){col=null;$('gIn').style.display='';$('gOut').style.display='none';$('acctTxt').textContent='Tus registros se guardan en este celular. Entra con Google para tener un respaldo privado y verlos también en otros dispositivos.';setSync();return}
+    col=fs.collection('usuarios').doc(u.uid).collection('dias');
+    $('gIn').style.display='none';$('gOut').style.display='';$('acctTxt').textContent='Respaldo activo con '+(u.email||'tu cuenta de Google')+'. Solo tú puedes ver estos datos.';
+    let first=true;
+    unsub=col.onSnapshot(snap=>{
+      const cloud={};let ccfg=null;
+      snap.docs.forEach(s=>{const v=s.data();if(!v)return;if(s.id==='_ajustes'){ccfg=v;return}if(v.d)cloud[v.d]=v});
+      if(first){first=false;
+        // subir lo local que no está en la nube o es más nuevo
+        for(const d in days){const l=days[d],c=cloud[d];if(!c||(l.ts||0)>(c.ts||0)){col.doc(d).set(l).catch(()=>{});cloud[d]=l}}
+        if(!ccfg)col.doc('_ajustes').set(cfg).catch(()=>{});
+      }
+      days=cloud;if(ccfg)cfg={...cfg,...ccfg};
+      saveLocal();paintCfg();render();setSync();
+    },()=>{$('sync').textContent='No se pudo conectar al respaldo. Tus datos siguen guardados en este celular.'});
+  });
+}catch(e){}
+$('gIn').onclick=async()=>{
+  $('acctErr').textContent='';
+  if(!auth){$('acctErr').textContent='Sin conexión. Intenta de nuevo con internet.';return}
+  const p=new firebase.auth.GoogleAuthProvider();
+  try{await auth.signInWithPopup(p)}
+  catch(e){if(e&&['auth/popup-blocked','auth/operation-not-supported-in-this-environment','auth/cancelled-popup-request'].includes(e.code)){auth.signInWithRedirect(p)}else if(!(e&&e.code==='auth/popup-closed-by-user'))$('acctErr').textContent='No se pudo iniciar sesión ('+(e&&e.code||'error')+').'}
+};
+$('gOut').onclick=()=>{if(auth)auth.signOut()};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
